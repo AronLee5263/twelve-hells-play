@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Twelve Hells</title>
+<style>
+html, body { margin: 0; height: 100%; background: #08070a; color: #e8dfcf; overflow: hidden; font-family: system-ui, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+#canvas { position: fixed; inset: 0; display: block; outline: none; touch-action: none; }
+#gate { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 50% 100%, #2a1a10 0%, #08070a 60%); }
+form { box-sizing: border-box; width: min(388px, 100vw); padding: 32px; background: #12100f; border: 2px solid #6d6050; display: grid; gap: 14px; }
+h1 { margin: 0 0 6px; font-size: 26px; text-align: center; color: #ffcf5a; letter-spacing: 2px; }
+label { display: grid; gap: 5px; font-size: 14px; color: #b9ad9a; }
+input { box-sizing: border-box; width: 100%; font: inherit; font-size: 16px; padding: 9px 10px; background: #1d1916; color: #fff; border: 1px solid #6d6050; }
+button { font: inherit; font-size: 17px; padding: 10px; background: #c7973a; color: #191007; border: 0; cursor: pointer; }
+input:focus, button:focus-visible { outline: 2px solid #ffcf5a; outline-offset: 1px; }
+button:disabled { opacity: .55; cursor: default; }
+#say { min-height: 20px; font-size: 14px; text-align: center; }
+#say.bad { color: #ff8a70; }
+progress { width: 100%; height: 8px; accent-color: #ffcf5a; visibility: hidden; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+<div id="gate">
+  <form id="form">
+    <h1>TWELVE HELLS</h1>
+    <label><span data-t="id"></span><input id="id" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus></label>
+    <label><span data-t="pw"></span><input id="pw" name="password" type="password" autocomplete="current-password" required></label>
+    <button id="go" data-t="go"></button>
+    <div id="say" role="status"></div>
+    <progress id="bar" max="1" value="0"></progress>
+  </form>
+</div>
+<script src="engine-fc74679e3b97.js"></script>
+<script>
+"use strict";
+const INFO = {"config":{"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"engine-fc74679e3b97","experimentalVK":false,"fileSizes":{},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":""},"game":"game-7da8d8313fa2.bin","wasm":"engine-fc74679e3b97.wasm","sizes":[40315524,39514754],"salt":"ks5KBEZQrfVghJbrySQrRA==","rounds":600000,"locks":["3dKKg08vThGOMwTJKax2s7qz/yAcXJLoM+Hwg/Mb3Zk+5lLhNCDzMA++7ViHflwV4sg44LdpePpaj1PP"]};
+const WORDS = {
+  ko: { id: "아이디", pw: "비밀번호", go: "들어가기", check: "확인하는 중...", wrong: "아이디나 비밀번호가 맞지 않습니다.", load: "게임을 받는 중...", fail: "게임을 켜지 못했습니다. 새로 고침해 주세요.", old: "이 브라우저에서는 켤 수 없습니다. 최신 크롬, 엣지, 사파리를 써 주세요." },
+  en: { id: "ID", pw: "Password", go: "Enter", check: "Checking...", wrong: "Wrong ID or password.", load: "Loading the game...", fail: "The game could not start. Please reload.", old: "This browser cannot run the game. Use a current Chrome, Edge or Safari." },
+  zh: { id: "账号", pw: "密码", go: "进入", check: "正在确认...", wrong: "账号或密码不正确。", load: "正在加载游戏...", fail: "游戏无法启动，请刷新页面。", old: "此浏览器无法运行游戏。请使用最新的 Chrome、Edge 或 Safari。" },
+  ja: { id: "ID", pw: "パスワード", go: "入る", check: "確認中...", wrong: "IDかパスワードが違います。", load: "ゲームを読み込み中...", fail: "ゲームを起動できませんでした。再読み込みしてください。", old: "このブラウザでは動きません。最新のChrome、Edge、Safariをお使いください。" },
+  ru: { id: "Логин", pw: "Пароль", go: "Войти", check: "Проверка...", wrong: "Неверный логин или пароль.", load: "Загрузка игры...", fail: "Не удалось запустить игру. Обновите страницу.", old: "Этот браузер не подходит. Нужен свежий Chrome, Edge или Safari." },
+  es: { id: "Usuario", pw: "Contraseña", go: "Entrar", check: "Comprobando...", wrong: "Usuario o contraseña incorrectos.", load: "Cargando el juego...", fail: "No se pudo iniciar el juego. Recarga la página.", old: "Este navegador no puede ejecutar el juego. Usa Chrome, Edge o Safari actual." },
+};
+const $ = (id) => document.getElementById(id);
+const lang = WORDS[navigator.language.slice(0, 2)] ? navigator.language.slice(0, 2) : "en";
+const t = WORDS[lang];
+document.documentElement.lang = lang;
+for (const e of document.querySelectorAll("[data-t]")) e.textContent = t[e.dataset.t];
+const say = (s, bad = false) => { $("say").textContent = s; $("say").classList.toggle("bad", bad); };
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const text = new TextEncoder();
+const open_ = (key, box) => crypto.subtle.decrypt({ name: "AES-GCM", iv: box.subarray(0, 12) }, key, box.subarray(12));
+
+// 비밀번호를 적는 동안 미리 받아 둔다. 잠긴 자료라 받아도 볼 수 없다.
+const got = [0, 0];
+const total = INFO.sizes[0] + INFO.sizes[1];
+async function pull(url, n) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + " " + r.status);
+  const parts = [], reader = r.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got[n] += value.length;
+    $("bar").value = Math.min((got[0] + got[1]) / total, 1);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
+}
+const missing = Engine.getMissingFeatures({ threads: false });
+const ready = missing.length || !window.crypto?.subtle ? null : Promise.all([pull(INFO.game, 0), pull(INFO.wasm, 1)]);
+ready?.catch(() => {});
+if (!ready) { say(t.old, true); $("go").disabled = true; }
+
+async function unlock(id, pw) {
+  const head = bytes(INFO.salt), name = text.encode(id), both = new Uint8Array(head.length + name.length);
+  both.set(head); both.set(name, head.length);
+  const salt = await crypto.subtle.digest("SHA-256", both);
+  const base = await crypto.subtle.importKey("raw", text.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: INFO.rounds }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  for (const lock of INFO.locks) {
+    try { return await crypto.subtle.importKey("raw", await open_(key, bytes(lock)), "AES-GCM", false, ["decrypt"]); } catch { /* 다른 사람의 자물쇠다 */ }
+  }
+  return null;
+}
+
+// 노트북처럼 전체 화면으로 켠다. 크롬과 엣지에서는 Esc도 게임이 받는다(길게 누르면 전체 화면이 풀린다).
+async function fill() {
+  try { await $("canvas").requestFullscreen(); } catch (err) { console.info("전체 화면이 막혀 창 안에서 한다:", err.message); }
+}
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) navigator.keyboard?.lock?.(["Escape"]).catch(() => {});
+  else navigator.keyboard?.unlock?.();
+});
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("go").disabled = true;
+  say(t.check);
+  const id = $("id").value.trim().normalize("NFC").toLowerCase();
+  const key = await unlock(id, $("pw").value.trim().normalize("NFC"));
+  if (!key) {
+    say(t.wrong, true);
+    $("go").disabled = false;
+    $("pw").select();
+    return;
+  }
+  try {
+    say(t.load);
+    $("bar").style.visibility = "visible";
+    const [game, wasm] = await ready;
+    const pck = await open_(key, game);
+    const who = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", text.encode("save:" + id))).subarray(0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+    const url = URL.createObjectURL(new Blob([wasm], { type: "application/wasm" }));
+    const fetch0 = window.fetch;
+    window.fetch = (u, o) => String(u?.url ?? u).endsWith(INFO.wasm) ? fetch0(url, o) : fetch0(u, o);  // 이미 받은 엔진을 다시 받지 않는다
+    const engine = new Engine({ ...INFO.config, canvas: $("canvas") });
+    await engine.init(INFO.config.executable);
+    window.fetch = fetch0;
+    engine.preloadFile(pck, "game.pck");
+    $("pw").value = "";
+    $("gate").hidden = true;
+    await engine.start({ args: ["--main-pack", "game.pck", "--", "who=" + who] });
+    $("canvas").focus();
+    // 전체 화면은 사람이 누른 바로 그때만 켤 수 있어서, 게임이 켜진 뒤 처음 누를 때 바꾼다. 창으로 하겠다고 정한 사람은 그대로 둔다(main.gd).
+    const first = (ev) => {
+      if (ev.key === "Escape") return;
+      for (const kind of ["pointerdown", "keydown"]) document.removeEventListener(kind, first, true);
+      if (window.th_full !== false && !document.fullscreenElement) fill();
+    };
+    for (const kind of ["pointerdown", "keydown"]) document.addEventListener(kind, first, true);
+    // 창을 닫거나 가릴 때 저장한다(노트북에서 창을 닫을 때와 같다). 한 번 묻는 동안 저장이 끝난다.
+    document.addEventListener("visibilitychange", () => { if (document.hidden) window.th_leave?.(); });
+    let quitting = false;
+    window.addEventListener("beforeunload", (ev) => { if (quitting) return; window.th_leave?.(); if (window.th_busy) ev.preventDefault(); });
+    window.th_quit = () => { quitting = true; setTimeout(() => location.reload(), 600); };  // 저장이 브라우저에 적힐 틈을 준다
+  } catch (err) {
+    console.error(err);
+    $("gate").hidden = false;
+    say(t.fail, true);
+  }
+});
+</script>
+</body>
+</html>
